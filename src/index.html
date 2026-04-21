@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Note App</title>
+  <!-- No charset, no viewport meta = accessibility issue -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>Note App</h1>
+    <!-- Inline onclick with eval() - security hotspot -->
+    <input type="text" id="i" />
+    <button onclick="eval(document.getElementById('i').value)">Add</button>
+    <button onclick="loadNotes()">Load</button>
+    <div id="notes"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

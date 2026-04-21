@@ -1,0 +1,118 @@
+name: CI/CD Pipeline - Note App (Fail)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  # ─────────────────────────────────────────────
+  # JOB 1: Lint & Static Analysis
+  # ─────────────────────────────────────────────
+  lint:
+    name: Lint Source Files
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --save-dev eslint
+
+      - name: Run ESLint
+        # ESLint will warn but not block — Sonar will catch the serious issues
+        run: npx eslint src/app.js --rule '{"no-eval": "error", "no-unused-vars": "warn"}' || true
+
+  # ─────────────────────────────────────────────
+  # JOB 2: SonarQube Analysis — WILL FAIL ❌
+  # ─────────────────────────────────────────────
+  sonarqube:
+    name: SonarQube Scan
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v3
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        # Sonar will detect:
+        # ❌ eval() — Critical Security Hotspot
+        # ❌ Hardcoded credentials (DB_PASSWORD, API_KEY, SECRET_TOKEN)
+        # ❌ innerHTML XSS vulnerability
+        # ❌ Object.prototype pollution
+        # ❌ Code duplication (addNote / addNoteBackup)
+        # ❌ Dead/unreachable code
+        # ❌ Cognitive complexity (neverCalledFunction)
+        # ❌ Empty catch block
+
+      - name: SonarQube Quality Gate Check
+        # ❌ THIS STEP WILL FAIL — Quality Gate not met
+        uses: SonarSource/sonarqube-quality-gate-action@v1
+        timeout-minutes: 5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+  # ─────────────────────────────────────────────
+  # JOB 3: Build — SKIPPED because sonarqube fails
+  # ─────────────────────────────────────────────
+  build:
+    name: Build Application
+    runs-on: ubuntu-latest
+    needs: sonarqube  # This job never runs due to upstream failure
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Package source files
+        run: |
+          mkdir -p dist
+          cp -r src/* dist/
+          echo "✅ Files packaged to dist/"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: note-app-fail-dist
+          path: dist/
+          retention-days: 7
+
+  # ─────────────────────────────────────────────
+  # JOB 4: Deploy — SKIPPED because build is blocked
+  # ─────────────────────────────────────────────
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: note-app-fail-dist
+          path: dist/
+
+      - name: Deploy to server
+        run: |
+          echo "🚀 Deploying Note App to production..."
+          ls -la dist/
+          echo "✅ Deployment successful!"
